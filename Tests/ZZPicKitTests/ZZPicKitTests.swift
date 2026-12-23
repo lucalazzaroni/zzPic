@@ -199,3 +199,118 @@ private func orientation(of url: URL) -> UInt32 {
     #expect(info(3723).durationText == "1:02:03")
     #expect(VideoInfo.codecName(0x6876_6331) == "HEVC") // 'hvc1'
 }
+
+// MARK: - Vector files
+
+/// Writes a PDF whose left half is red and right half is blue.
+private func writePDF(to url: URL, pages: Int = 1, rotate: Int = 0) {
+    var box = CGRect(x: 0, y: 0, width: 200, height: 100)
+    let ctx = CGContext(url as CFURL, mediaBox: &box, nil)!
+    for _ in 0..<pages {
+        ctx.beginPDFPage(nil)
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 100, y: 0, width: 100, height: 100))
+        ctx.endPDFPage()
+    }
+    ctx.closePDF()
+    if rotate != 0 {
+        // Shifts the cross-reference offsets; Core Graphics rebuilds them when opening the file.
+        var data = try! Data(contentsOf: url)
+        let key = data.range(of: Data("/MediaBox [0 0 200 100]".utf8))!
+        data.replaceSubrange(key, with: Data("/MediaBox[0 0 200 100]/Rotate \(rotate)".utf8))
+        try! data.write(to: url)
+    }
+}
+
+@Test func svgSizeFollowsBrowserRules() {
+    func size(_ attributes: String) -> CGSize? { SVGFile.size(of: Data("<svg \(attributes)/>".utf8)) }
+    #expect(size("width='120' height='80px'") == CGSize(width: 120, height: 80))
+    #expect(size("viewBox='0 0 24 12'") == CGSize(width: 24, height: 12))
+    #expect(size("width='100%' height='100%' viewBox='0,0,30,40'") == CGSize(width: 30, height: 40))
+    #expect(size("width='48' viewBox='0 0 24 12'") == CGSize(width: 48, height: 24))
+    #expect(size("width='72pt' height='1in'") == CGSize(width: 96, height: 96))
+    #expect(size("") == CGSize(width: 300, height: 150))
+    #expect(SVGFile.size(of: Data("<html/>".utf8)) == nil)
+}
+
+@Test func onlySinglePagePDFsAreBrowsed() {
+    let dir = tempDir()
+    writePDF(to: dir.appendingPathComponent("figure.pdf"))
+    writePDF(to: dir.appendingPathComponent("paper.pdf"), pages: 3)
+    try! Data("<svg/>".utf8).write(to: dir.appendingPathComponent("icon.svg"))
+    #expect(FolderScanner.scan(folder: dir, sortedBy: .name).map(\.lastPathComponent) == ["figure.pdf", "icon.svg"])
+    #expect(FolderScanner.isMultipagePDF(dir.appendingPathComponent("paper.pdf")))
+}
+
+@Test func pdfRendersAndCropsAsVector() async throws {
+    let dir = tempDir()
+    let url = dir.appendingPathComponent("a.pdf")
+    writePDF(to: url)
+    let vector = try await VectorDocument.load(url)
+    #expect(vector.size == CGSize(width: 200, height: 100))
+    // Zoom far into a region across the edge: it must still be razor sharp.
+    let zoomed = vector.render(region: CGRect(x: 99, y: 50, width: 2, height: 1), width: 400, height: 200, opaque: true)!
+    #expect(isRed(pixel(zoomed, 198, 100)))
+    #expect(isBlue(pixel(zoomed, 201, 100)))
+
+    let out = dir.appendingPathComponent("b.pdf")
+    try ImageEditor.render(.crop(CGRect(x: 0.5, y: 0, width: 0.5, height: 1)), vector: vector, output: out)
+    let cropped = try await VectorDocument.load(out)
+    #expect(cropped.size == CGSize(width: 100, height: 100))
+    #expect(isBlue(pixel(cropped.bitmap(longestSide: 50)!, 2, 25)))
+}
+
+@Test(arguments: [90, 180, 270]) func pdfPageRotationIsHonoured(angle: Int) async throws {
+    let url = tempDir().appendingPathComponent("r.pdf")
+    writePDF(to: url, rotate: angle)
+    let vector = try await VectorDocument.load(url)
+    let image = vector.bitmap(longestSide: 200)!
+    #expect(vector.size == (angle == 180 ? CGSize(width: 200, height: 100) : CGSize(width: 100, height: 200)))
+    // The red (left) half goes to the top, the right and the bottom respectively.
+    let red = [90: (50, 20), 180: (180, 50), 270: (50, 180)][angle]!
+    #expect(isRed(pixel(image, red.0, red.1)))
+}
+
+@Test func svgIsRenderedAndExported() async throws {
+    let dir = tempDir()
+    let url = dir.appendingPathComponent("a.svg")
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10'><style>.r{fill:#f00}</style>"
+        + "<rect class='r' width='10' height='10'/><rect x='15' width='5' height='10' fill='#00f'/></svg>"
+    try Data(svg.utf8).write(to: url)
+    let vector = try await VectorDocument.load(url)
+    #expect(vector.size == CGSize(width: 20, height: 10))
+    #expect(vector.backdrop == .light)
+
+    let out = dir.appendingPathComponent("b.png")
+    try ImageEditor.render(.resize(width: 800, height: 400), vector: vector, output: out)
+    let png = try ImageLoader.decode(out)
+    #expect(png.pixelSize == CGSize(width: 800, height: 400))
+    #expect(isRed(pixel(png.image!, 200, 200)))
+    #expect(isBlue(pixel(png.image!, 700, 200)))
+    #expect(pixel(png.image!, 500, 200) == (0, 0, 0))   // transparent gap
+}
+
+@Test func whiteArtworkGetsDarkBackdrop() async throws {
+    let url = tempDir().appendingPathComponent("w.svg")
+    try Data("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='8' fill='#fff'/></svg>".utf8).write(to: url)
+    #expect(try await VectorDocument.load(url).backdrop == .dark)
+}
+
+@Test func svgzIsDecompressed() throws {
+    let svg = Data("<svg width='7' height='9'/>".utf8)
+    let deflated = try (svg as NSData).compressed(using: .zlib) as Data
+    let header: [UInt8] = [0x1F, 0x8B, 8, 0x08, 0, 0, 0, 0, 0, 3] + Array("a.svg".utf8) + [0]
+    let gz = Data(header) + deflated + Data(count: 8)
+    #expect(SVGFile.uncompressed(gz) == svg)
+    #expect(SVGFile.uncompressed(svg) == svg)
+}
+
+@Test func malformedSVGIsRejectedByWebKit() async throws {
+    let good = Data("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><rect width='9' height='9'/></svg>".utf8)
+    let bad = Data("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><rect width='9'".utf8)
+    let size = CGSize(width: 9, height: 9)
+    #expect(try await !SVGRenderer.shared.pdf(from: good, size: size).isEmpty)
+    await #expect(throws: (any Error).self) { try await SVGRenderer.shared.pdf(from: bad, size: size) }
+}

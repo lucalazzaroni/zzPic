@@ -42,13 +42,34 @@ public enum FolderScanner {
         contentType(of: url).map(isPlayableVideoType) ?? false
     }
 
-    /// An image or a video zzPic can show.
-    public static func isMediaFile(_ url: URL) -> Bool {
-        guard let type = contentType(of: url) else { return false }
-        return isReadableImageType(type) || isPlayableVideoType(type)
+    /// SVG, single-page PDF or PDF-compatible Illustrator file.
+    /// PDFs with several pages are documents, not pictures, so they don't get in the way while browsing.
+    public static func isVectorFile(_ url: URL) -> Bool {
+        contentType(of: url).map { isVectorFile(url, type: $0) } ?? false
     }
 
-    /// Returns every readable, non-hidden image and video in `folder`.
+    private static func isVectorFile(_ url: URL, type: UTType) -> Bool {
+        guard VectorDocument.isVectorType(type) else { return false }
+        if type.conforms(to: .svg) { return true }
+        let pages = PDFProbe.pageCount(of: url)
+        return type.conforms(to: .pdf) ? pages == 1 : pages >= 1
+    }
+
+    /// `true` for PDFs left out because they have more than one page.
+    public static func isMultipagePDF(_ url: URL) -> Bool {
+        contentType(of: url)?.conforms(to: .pdf) == true && PDFProbe.pageCount(of: url) > 1
+    }
+
+    private static func isMedia(_ url: URL, type: UTType) -> Bool {
+        isReadableImageType(type) || isPlayableVideoType(type) || isVectorFile(url, type: type)
+    }
+
+    /// An image, vector drawing or video zzPic can show.
+    public static func isMediaFile(_ url: URL) -> Bool {
+        contentType(of: url).map { isMedia(url, type: $0) } ?? false
+    }
+
+    /// Returns every readable, non-hidden image, drawing and video in `folder`.
     public static func scan(folder: URL, sortedBy order: ImageSortOrder) -> [URL] {
         let keys: [URLResourceKey] = [.contentTypeKey, .isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
         guard let items = try? FileManager.default.contentsOfDirectory(
@@ -64,7 +85,7 @@ public enum FolderScanner {
             guard let values = try? url.resourceValues(forKeys: Set(keys)),
                   values.isRegularFile == true,
                   let type = values.contentType,
-                  isReadableImageType(type) || isPlayableVideoType(type) else { continue }
+                  isMedia(url, type: type) else { continue }
             entries.append(Entry(url: url,
                                  name: url.lastPathComponent,
                                  date: values.contentModificationDate ?? .distantPast,

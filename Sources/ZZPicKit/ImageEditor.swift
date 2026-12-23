@@ -81,6 +81,30 @@ public enum ImageEditor {
         try write(edited, to: output, type: outputType, sourceType: sourceType, properties: props)
     }
 
+    /// Vector files: a crop stays vector (PDF), a resize exports a bitmap (PNG).
+    /// The original is never rewritten.
+    public static func outputType(for operation: EditOperation, vector: VectorDocument) -> UTType {
+        if case .resize = operation { return .png }
+        return .pdf
+    }
+
+    public static func render(_ operation: EditOperation, vector: VectorDocument, output: URL) throws {
+        switch operation {
+        case .crop(let rect):
+            guard let data = vector.pdfData(cropping: rect) else { throw ImageEditError.renderFailed }
+            try data.write(to: output)
+        case .resize(let width, let height):
+            guard let image = vector.render(region: CGRect(origin: .zero, size: vector.size),
+                                            width: width, height: height, opaque: vector.kind == .pdf) else {
+                throw ImageEditError.renderFailed
+            }
+            let png = UTType.png.identifier
+            try write(image, to: output, type: png, sourceType: png, properties: [:])
+        case .rotate:
+            throw ImageEditError.renderFailed
+        }
+    }
+
     /// The full-resolution, upright image (for printing).
     public static func uprightImage(at url: URL) throws -> CGImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),

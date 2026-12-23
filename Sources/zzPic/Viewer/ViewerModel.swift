@@ -51,6 +51,8 @@ struct ResizeRequest: Identifiable {
     let id = UUID()
     let pixelSize: CGSize
     let canOverwrite: Bool
+    /// Vector files are exported to a bitmap instead of being resized.
+    var isVector = false
 }
 
 /// Everything the SwiftUI part of a viewer window displays.
@@ -102,7 +104,7 @@ final class ViewerModel {
     var canEdit: Bool { currentImage.map { !$0.isAnimated } ?? false }
 
     var canOverwrite: Bool {
-        guard let image = currentImage, !image.isAnimated else { return false }
+        guard let image = currentImage, !image.isAnimated, image.vector == nil else { return false }
         return ImageEditor.canWrite(type: image.typeIdentifier)
     }
 

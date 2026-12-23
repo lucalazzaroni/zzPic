@@ -14,6 +14,8 @@ public struct LoadedImage: @unchecked Sendable {
     public let fileSize: Int64
     public let typeIdentifier: String?
     public let modificationDate: Date?
+    /// Set for SVG / PDF / AI files; `image` is then just a preview bitmap.
+    public var vector: VectorDocument? = nil
 
     public var isAnimated: Bool { animatedImage != nil }
 
@@ -63,7 +65,7 @@ public final class ImageLoader: @unchecked Sendable {
             if let running = tasks[key] { return running }
             let task = Task.detached(priority: .userInitiated) { [weak self] () throws -> LoadedImage in
                 do {
-                    let image = try Self.decode(url)
+                    let image = FolderScanner.isVectorFile(url) ? try await Self.decodeVector(url) : try Self.decode(url)
                     self?.store(image, key: key)
                     return image
                 } catch {
@@ -135,6 +137,15 @@ public final class ImageLoader: @unchecked Sendable {
 
     // MARK: - Decoding
 
+    static func decodeVector(_ url: URL) async throws -> LoadedImage {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .contentTypeKey])
+        let vector = try await VectorDocument.load(url)
+        guard let preview = vector.bitmap(longestSide: 2048) else { throw ImageLoadError.unreadable(url) }
+        return LoadedImage(url: url, image: preview, animatedImage: nil, pixelSize: vector.size,
+                           fileSize: Int64(values?.fileSize ?? 0), typeIdentifier: values?.contentType?.identifier,
+                           modificationDate: values?.contentModificationDate, vector: vector)
+    }
+
     static func decode(_ url: URL) throws -> LoadedImage {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
@@ -203,6 +214,11 @@ public final class ThumbnailProvider: @unchecked Sendable {
         if let hit = cache.object(forKey: key) { return hit }
         if FolderScanner.isVideoFile(url) {
             let image = await Self.videoThumbnail(url, maxPixelSize: maxPixelSize)
+            if let image { cache.setObject(image, forKey: key) }
+            return image
+        }
+        if FolderScanner.isVectorFile(url) {
+            let image = (try? await VectorDocument.load(url))?.bitmap(longestSide: maxPixelSize, opaque: true)
             if let image { cache.setObject(image, forKey: key) }
             return image
         }

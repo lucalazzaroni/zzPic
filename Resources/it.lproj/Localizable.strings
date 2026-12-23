@@ -105,6 +105,9 @@
 "Current size: %ld × %ld px" = "Dimensioni attuali: %ld × %ld px";
 "Width:" = "Larghezza:";
 "Height:" = "Altezza:";
+"Export as PNG…" = "Esporta come PNG…";
+"Export as PNG" = "Esporta come PNG";
+"Export" = "Esporta";
 "Keep proportions" = "Mantieni proporzioni";
 "Longest side" = "Lato lungo";
 
@@ -122,7 +125,8 @@
 
 /* Errors */
 "“%@” isn’t a file zzPic can open." = "zzPic non può aprire “%@”.";
-"zzPic opens common image formats (JPEG, PNG, HEIC, GIF, TIFF, WebP, camera RAW) and videos (MOV, MP4, M4V)." = "zzPic apre i formati di immagine più comuni (JPEG, PNG, HEIC, GIF, TIFF, WebP, RAW delle fotocamere) e i video (MOV, MP4, M4V).";
+"zzPic opens common image formats (JPEG, PNG, HEIC, GIF, TIFF, WebP, camera RAW), vector files (SVG, PDF, AI) and videos (MOV, MP4, M4V)." = "zzPic apre i formati di immagine più comuni (JPEG, PNG, HEIC, GIF, TIFF, WebP, RAW delle fotocamere), i file vettoriali (SVG, PDF, AI) e i video (MOV, MP4, M4V).";
+"This PDF has more than one page. zzPic shows single-page PDFs, such as figures and logos; use Preview for documents." = "Questo PDF ha più di una pagina. zzPic mostra i PDF di una sola pagina, come figure e loghi; per i documenti usa Anteprima.";
 "“%@” can’t be opened because it isn’t a supported image." = "Impossibile aprire “%@”: il formato non è supportato.";
 "“%@” could not be saved." = "Impossibile salvare “%@”.";
 "The image could not be read." = "Impossibile leggere l’immagine.";
@@ -135,6 +139,8 @@
 "Modified" = "Modifica";
 "Where" = "Posizione";
 "Dimensions" = "Dimensioni";
+"Type" = "Formato";
+"Vector, sharp at any size" = "Vettoriale, nitido a ogni ingrandimento";
 "Color" = "Colore";
 "%@, %ld bit" = "%@, %ld bit";
 "Profile" = "Profilo";

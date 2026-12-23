@@ -97,7 +97,9 @@ final class ViewerWindowController: NSWindowController, NSWindowDelegate {
         if !isDirectory.boolValue, !FolderScanner.isMediaFile(url) {
             let alert = NSAlert()
             alert.messageText = LF("“%@” isn’t a file zzPic can open.", url.lastPathComponent)
-            alert.informativeText = L("zzPic opens common image formats (JPEG, PNG, HEIC, GIF, TIFF, WebP, camera RAW) and videos (MOV, MP4, M4V).")
+            alert.informativeText = FolderScanner.isMultipagePDF(url)
+                ? L("This PDF has more than one page. zzPic shows single-page PDFs, such as figures and logos; use Preview for documents.")
+                : L("zzPic opens common image formats (JPEG, PNG, HEIC, GIF, TIFF, WebP, camera RAW), vector files (SVG, PDF, AI) and videos (MOV, MP4, M4V).")
             if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
             return
         }
@@ -215,7 +217,7 @@ final class ViewerWindowController: NSWindowController, NSWindowDelegate {
             window.representedURL = url
             var parts = [LF("%ld of %ld", model.index + 1, model.files.count)]
             if let image = model.currentImage {
-                parts.append("\(Int(image.pixelSize.width)) × \(Int(image.pixelSize.height))")
+                parts.append(image.vector?.sizeText ?? "\(Int(image.pixelSize.width)) × \(Int(image.pixelSize.height))")
                 parts.append(ByteCountFormatter.string(fromByteCount: image.fileSize, countStyle: .file))
             } else if let video = model.currentVideo {
                 parts.append("\(Int(video.pixelSize.width)) × \(Int(video.pixelSize.height))")
@@ -241,9 +243,12 @@ final class ViewerWindowController: NSWindowController, NSWindowDelegate {
             model.metadata = [ImageMetadata.generalSection(for: url)]   // details follow once loaded
             return
         }
+        let vector = model.currentImage?.vector
         metadataTask = Task { [weak self] in
             let sections = await Task.detached(priority: .utility) {
-                video.map(ImageMetadata.sections(for:)) ?? ImageMetadata.sections(for: url)
+                if let video { return ImageMetadata.sections(for: video) }
+                if let vector { return ImageMetadata.sections(for: vector, url: url) }
+                return ImageMetadata.sections(for: url)
             }.value
             guard let self, !Task.isCancelled, self.model.current?.isSameFile(as: url) == true else { return }
             self.model.metadata = sections

@@ -6,6 +6,14 @@ struct CropBar: View {
     @Bindable var model: ViewerModel
     let actions: ViewerActions
 
+    private var cropSizeText: String {
+        let size = model.cropPixelSize
+        if model.currentImage?.vector?.kind == .pdf {
+            return "\(Int((size.width / 72 * 25.4).rounded())) × \(Int((size.height / 72 * 25.4).rounded())) mm"
+        }
+        return "\(Int(size.width)) × \(Int(size.height)) px"
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "crop")
@@ -28,7 +36,7 @@ struct CropBar: View {
             .disabled(!model.cropAspect.canFlip)
             .help(L("Swap Orientation"))
 
-            Text(verbatim: "\(Int(model.cropPixelSize.width)) × \(Int(model.cropPixelSize.height)) px")
+            Text(verbatim: cropSizeText)
                 .font(.system(size: 12))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
@@ -101,7 +109,7 @@ struct ResizeSheet: View {
                     .frame(width: 38, height: 38)
                     .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L("Resize Image")).font(.headline)
+                    Text(request.isVector ? L("Export as PNG") : L("Resize Image")).font(.headline)
                     Text(LF("Current size: %ld × %ld px", Int(request.pixelSize.width), Int(request.pixelSize.height)))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -132,7 +140,7 @@ struct ResizeSheet: View {
             }
 
             HStack(spacing: 6) {
-                ForEach([25, 50, 75], id: \.self) { percent in
+                ForEach(request.isVector ? [100, 200, 400] : [25, 50, 75], id: \.self) { percent in
                     Button(String("\(percent)%")) { scale(Double(percent) / 100) }
                 }
                 Menu(L("Longest side")) {
@@ -148,9 +156,10 @@ struct ResizeSheet: View {
                 Spacer()
                 Button(L("Cancel"), action: onCancel)
                     .keyboardShortcut(.cancelAction)
-                Button(L("Save as Copy")) {
+                Button(request.isVector ? L("Export") : L("Save as Copy")) {
                     if let width, let height { onApply(width, height, true) }
                 }
+                .keyboardShortcut(request.isVector ? .defaultAction : nil)
                 .disabled(width == nil || height == nil)
                 if request.canOverwrite {
                     Button(L("Resize")) {

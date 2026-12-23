@@ -136,6 +136,14 @@ public enum ImageMetadata {
         return MetadataSection(title: L("General"), rows: file)
     }
 
+    public static func sections(for vector: VectorDocument, url: URL) -> [MetadataSection] {
+        let size = vector.sizeText + (vector.kind == .svg ? " px" : "")
+        return [generalSection(for: url), MetadataSection(title: L("Image"), rows: [
+            MetadataRow(L("Dimensions"), size),
+            MetadataRow(L("Type"), L("Vector, sharp at any size")),
+        ])]
+    }
+
     public static func sections(for video: VideoInfo) -> [MetadataSection] {
         var rows = [
             MetadataRow(L("Dimensions"), "\(Int(video.pixelSize.width)) × \(Int(video.pixelSize.height))"),

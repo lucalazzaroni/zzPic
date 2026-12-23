@@ -40,6 +40,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "applyCrop": controller?.applyCrop(asCopy: false)
                 case "applyCropCopy": controller?.applyCrop(asCopy: true)
                 case "square": controller?.model.cropAspect = .square
+                case "zoom8": controller?.canvas.zoom(by: 8)
+                case "exportDouble":
+                    if let size = controller?.model.currentImage?.pixelSize {
+                        controller?.applyResize(width: Int(size.width * 2), height: Int(size.height * 2), asCopy: true)
+                    }
                 case "resizeHalf":
                     if let size = controller?.model.currentImage?.pixelSize {
                         controller?.applyResize(width: Int(size.width / 2), height: Int(size.height / 2), asCopy: false)
@@ -144,7 +149,7 @@ enum OpenPanel {
     @MainActor
     static func run(attachedTo window: NSWindow?, completion: @escaping ([URL]) -> Void) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image, .movie, .folder]
+        panel.allowedContentTypes = [.image, .pdf, .movie, .folder]
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false

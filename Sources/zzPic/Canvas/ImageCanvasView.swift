@@ -46,6 +46,12 @@ final class ImageCanvasView: NSView {
     private var playerView: AVPlayerView?
     private var videoSize: CGSize?
 
+    /// Set while showing an SVG / PDF: the visible part is redrawn sharply after every zoom or scroll.
+    private var vector: VectorDocument?
+    private var detailWork: DispatchWorkItem?
+    private var detailGeneration = 0
+    private static let detailQueue = DispatchQueue(label: "zzPic.vector-detail", qos: .userInitiated)
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -92,12 +98,22 @@ final class ImageCanvasView: NSView {
         if zoomMode == .fit { applyFit() }
         updateCropGeometry()
         layoutPlayer()
+        scheduleDetail()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        scheduleDetail()
     }
 
     // MARK: - Content
 
     func display(_ image: LoadedImage?) {
         stopVideo()
+        vector = image?.vector
+        detailGeneration += 1
+        documentView.setDetail(nil, frame: .zero)
+        documentView.layer?.backgroundColor = vector?.backdrop.color
         guard let image else {
             hasImage = false
             pixelSize = .zero
@@ -112,6 +128,40 @@ final class ImageCanvasView: NSView {
                                                                 height: max(1, pixelSize.height)))
         zoomMode = .fit
         applyFit()
+    }
+
+    // MARK: - Vector detail
+
+    /// Renders the visible region at the exact screen resolution, off the main thread.
+    private func scheduleDetail() {
+        detailWork?.cancel()
+        guard vector != nil else { return }
+        let work = DispatchWorkItem { [weak self] in self?.renderDetail() }
+        detailWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
+    }
+
+    private func renderDetail() {
+        guard let vector, let window else { return }
+        let scale = scrollView.magnification * window.backingScaleFactor
+        let clip = clipView.bounds
+        // Visible area plus a margin, so short scrolls stay sharp too.
+        let wanted = clip.insetBy(dx: -clip.width * 0.2, dy: -clip.height * 0.2).intersection(documentView.bounds)
+        guard scale > 0, !wanted.isEmpty else { return }
+        // Align to the device pixel grid, otherwise the bitmap would be resampled and look soft.
+        let minX = ((wanted.minX - clip.minX) * scale).rounded(.down), maxX = ((wanted.maxX - clip.minX) * scale).rounded(.up)
+        let minY = ((wanted.minY - clip.minY) * scale).rounded(.down), maxY = ((wanted.maxY - clip.minY) * scale).rounded(.up)
+        let region = CGRect(x: clip.minX + minX / scale, y: clip.minY + minY / scale,
+                            width: (maxX - minX) / scale, height: (maxY - minY) / scale)
+        detailGeneration += 1
+        let generation = detailGeneration
+        Self.detailQueue.async { [weak self] in
+            let bitmap = vector.render(region: region, width: Int(maxX - minX), height: Int(maxY - minY), opaque: true)
+            DispatchQueue.main.async {
+                guard let self, self.detailGeneration == generation, let bitmap else { return }
+                self.documentView.setDetail(bitmap, frame: region)
+            }
+        }
     }
 
     // MARK: - Video
@@ -202,7 +252,7 @@ final class ImageCanvasView: NSView {
         let available = NSSize(width: max(20, scrollView.contentSize.width - inset * 2),
                                height: max(20, scrollView.contentSize.height - inset * 2))
         var mag = min(available.width / doc.width, available.height / doc.height)
-        if !isCropping { mag = min(mag, 1) }   // never blow small images up
+        if !isCropping, vector == nil { mag = min(mag, 1) }   // never blow small photos up; vectors stay sharp
         return mag
     }
 
@@ -210,6 +260,7 @@ final class ImageCanvasView: NSView {
         guard hasImage else { return }
         let mag = fitMagnification()
         scrollView.minMagnification = min(mag, 1)
+        scrollView.maxMagnification = max(32, mag * 16)
         let doc = documentView.frame
         scrollView.setMagnification(mag, centeredAt: NSPoint(x: doc.midX, y: doc.midY))
         zoomMode = .fit
@@ -257,11 +308,7 @@ final class ImageCanvasView: NSView {
 
     func magnificationChangedByGesture() {
         let fit = fitMagnification()
-        if scrollView.magnification <= fit + 0.0005 {
-            zoomMode = .fit
-        } else {
-            zoomMode = .custom
-        }
+        zoomMode = abs(scrollView.magnification - fit) < 0.0005 ? .fit : .custom
         zoomDidChange(userInitiated: true)
     }
 
@@ -276,6 +323,7 @@ final class ImageCanvasView: NSView {
     }
 
     @objc private func clipBoundsChanged() {
+        scheduleDetail()
         updateCropGeometry()
     }
 
@@ -477,6 +525,18 @@ final class ImageDocumentView: NSView, NSDraggingSource {
     override func updateLayer() {}
 
     private(set) var image: CGImage?
+    private let detailLayer = CALayer()
+
+    /// Sharp rendering of part of a vector picture, on top of the preview bitmap.
+    func setDetail(_ image: CGImage?, frame: CGRect) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        detailLayer.contentsGravity = .resize
+        detailLayer.contents = image
+        detailLayer.frame = frame
+        if image == nil { detailLayer.removeFromSuperlayer() } else if detailLayer.superlayer == nil { layer?.addSublayer(detailLayer) }
+        CATransaction.commit()
+    }
 
     func setImage(_ image: CGImage?, animated: NSImage?) {
         self.image = image

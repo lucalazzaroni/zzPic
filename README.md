@@ -31,6 +31,7 @@ everyday jobs, and **Preview one shortcut away** (`⌘E`) for everything else.
 
 - **Browse the folder** — `←` `→` (or a two-finger swipe, or the mouse wheel), `Home` / `End`, with a thumbnail filmstrip at the bottom. Neighbouring images are decoded in advance, so flipping is instant.
 - **Videos too** — MOV, MP4 and M4V play right in the viewer (`Space` to play/pause) and sit in the filmstrip alongside your photos, so a folder from your phone browses as one roll.
+- **Vector files** — SVG, single-page PDF and PDF-compatible Illustrator (`.ai`) files are redrawn at every zoom level, so they are always sharp. Cropping one gives a PDF that is still vector; **Export as PNG** (`⇧⌘R`) renders it at any size. SVGs never run scripts or load anything from the network.
 - **Zoom & pan** — pinch, `⌘+` / `⌘−`, double-click to toggle *Fit* ⇄ *100 %*, drag to pan.
 - **Rotate** — `⌘L` / `⌘R`. For JPEG, HEIC and TIFF it's **lossless**: only the orientation flag changes, the pixels are never re-compressed.
 - **Crop** — `⌘K`, with Freeform, Original, Square, 4:3, 3:2 and 16:9 ratios (portrait or landscape) and a rule-of-thirds grid.
@@ -95,6 +96,7 @@ While cropping: `↩` crops, `Esc` cancels.
 
 - Edits are written to a hidden temporary file in the same folder and then swapped in atomically, so a crash can never leave a half-written photo.
 - Before a file is overwritten, the original is stashed in `~/Library/Caches/io.github.lucalazzaroni.zzPic/UndoBackups` for **Undo**. The stash is cleared at the next launch.
+- Vector originals are never overwritten: crops are saved as a new PDF, exports as a new PNG.
 - Formats macOS can read but not write (e.g. camera RAW) can still be cropped or resized with **Save as Copy**, which produces a JPEG.
 
 ## Project layout
@@ -125,7 +127,8 @@ New UI strings go through `L("…")` and need an entry in `Resources/it.lproj/Lo
 <summary>🇮🇹 <b>In italiano</b></summary>
 
 **zzPic** è un visualizzatore di immagini per macOS pensato per una cosa sola: apri una foto e
-scorri tutte le altre foto e i video della stessa cartella con le frecce, come su Windows. Include le modifiche
+scorri tutte le altre foto, i video e i file vettoriali (SVG, PDF di una pagina, AI) della stessa
+cartella con le frecce, come su Windows. Include le modifiche
 di tutti i giorni — ruota (senza perdita di qualità per JPEG/HEIC), ritaglia, ridimensiona,
 duplica, sposta nel Cestino, stampa — tutte annullabili con `⌘Z`. Per il resto c'è
 **Modifica in Anteprima** (`⌘E`). L'interfaccia è in italiano se il Mac è in italiano.

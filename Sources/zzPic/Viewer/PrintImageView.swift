@@ -7,9 +7,15 @@ final class PrintImageView: NSView {
 
     @MainActor
     static func print(_ cgImage: CGImage, title: String, window: NSWindow) {
-        let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        print(NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)),
+              title: title, window: window)
+    }
+
+    /// Vector images (PDF-backed `NSImage`s) are sent to the printer as vectors.
+    @MainActor
+    static func print(_ image: NSImage, title: String, window: NSWindow) {
         let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
-        info.orientation = cgImage.width > cgImage.height ? .landscape : .portrait
+        info.orientation = image.size.width > image.size.height ? .landscape : .portrait
         info.horizontalPagination = .clip
         info.verticalPagination = .clip
         info.isHorizontallyCentered = false

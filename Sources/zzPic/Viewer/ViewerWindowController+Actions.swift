@@ -102,7 +102,8 @@ extension ViewerWindowController {
 
     @objc func resizeImage(_ sender: Any?) {
         guard let image = model.currentImage, !image.isAnimated else { return }
-        model.resizeRequest = ResizeRequest(pixelSize: image.pixelSize, canOverwrite: model.canOverwrite)
+        model.resizeRequest = ResizeRequest(pixelSize: image.pixelSize, canOverwrite: model.canOverwrite,
+                                            isVector: image.vector != nil)
     }
 
     func applyResize(width: Int, height: Int, asCopy: Bool) {
@@ -116,17 +117,29 @@ extension ViewerWindowController {
             NSSound.beep()
             return
         }
-        let writable = ImageEditor.canWrite(type: image.typeIdentifier)
+        let vector = image.vector
+        let writable = vector == nil && ImageEditor.canWrite(type: image.typeIdentifier)
         guard asCopy || writable else { NSSound.beep(); return }
-        let outputType = writable ? image.typeIdentifier! : UTType.jpeg.identifier
-        let outputExtension = writable ? url.pathExtension : "jpg"
+        let outputType: String, outputExtension: String
+        if let vector {
+            let type = ImageEditor.outputType(for: operation, vector: vector)
+            outputType = type.identifier
+            outputExtension = type.preferredFilenameExtension ?? "pdf"
+        } else {
+            outputType = writable ? image.typeIdentifier! : UTType.jpeg.identifier
+            outputExtension = writable ? url.pathExtension : "jpg"
+        }
         let temp = FileOps.temporaryURL(near: url, pathExtension: outputExtension)
 
         model.isBusy = true
         Task { [weak self] in
             let failure: Error? = await Task.detached(priority: .userInitiated) {
                 do {
-                    try ImageEditor.render(operation, source: url, output: temp, outputType: outputType)
+                    if let vector {
+                        try ImageEditor.render(operation, vector: vector, output: temp)
+                    } else {
+                        try ImageEditor.render(operation, source: url, output: temp, outputType: outputType)
+                    }
                     return nil
                 } catch {
                     return error
@@ -267,6 +280,9 @@ extension ViewerWindowController {
            let data = try? Data(contentsOf: url) {
             item.setData(data, forType: NSPasteboard.PasteboardType(type.identifier))
         }
+        if let vector = model.currentImage?.vector, let pdf = vector.pdfData() {
+            item.setData(pdf, forType: .pdf)   // pastes as vector in Keynote, Pages, Illustrator…
+        }
         if let image = model.currentImage?.image {
             let provider = ImagePasteboardProvider(image: image)
             item.setDataProvider(provider, forTypes: [.png, .tiff])
@@ -278,10 +294,16 @@ extension ViewerWindowController {
 
     @objc func printImage(_ sender: Any?) {
         guard let url = model.current, let window else { return }
+        let title = url.deletingPathExtension().lastPathComponent
+        if let vector = model.currentImage?.vector {
+            guard let data = vector.pdfData(), let image = NSImage(data: data) else { NSSound.beep(); return }
+            PrintImageView.print(image, title: title, window: window)
+            return
+        }
         Task { [weak self] in
             let image = await Task.detached(priority: .userInitiated) { try? ImageEditor.uprightImage(at: url) }.value
             guard let self, let image else { NSSound.beep(); return }
-            PrintImageView.print(image, title: url.deletingPathExtension().lastPathComponent, window: window)
+            PrintImageView.print(image, title: title, window: window)
             _ = self
         }
     }
@@ -329,6 +351,9 @@ extension ViewerWindowController: NSMenuItemValidation, NSToolbarItemValidation 
             return true
         case #selector(toggleCrop(_:)):
             item.title = model.isCropping ? L("Cancel Crop") : L("Crop…")
+            return canPerform(item.action)
+        case #selector(resizeImage(_:)):
+            item.title = model.currentImage?.vector != nil ? L("Export as PNG…") : L("Resize…")
             return canPerform(item.action)
         case #selector(openInPreview(_:)):
             item.title = model.currentIsVideo ? L("Open in QuickTime Player") : L("Edit in Preview")
